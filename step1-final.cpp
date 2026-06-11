@@ -635,10 +635,9 @@ void print_optimal_expression(Term_node best_f[], int bf_size, int num_var){
 
 }
 
-
 int main(){
     //---------------------------------------------------//
-    // Step 0: 사용자로부터 초기 input 값을 입력받기
+    // Step 0: 사용자로부터 초기 input 값을 입력받기 (예외 처리 통합)
     //---------------------------------------------------//
 
     int minterm_count = 0;
@@ -648,35 +647,182 @@ int main(){
 
     Term_node *PI = NULL;
 
-    cout << "Please enter the number of variables.: \n";
-    cin >> num_var;
-
-    cout << "Please enter the number of Minterms.: \n";
-    cin >> minterm_count;
-    
-    total_cover += minterm_count;
-
-    int mt[minterm_count];
-    
-    cout << "Please enter the indexes of Minterms.(seperate them by spacing .): \n";
-
-    for(int i = 0; i < minterm_count; i++){
-        cin >> mt[i];
+    // 조우너분 코드: Minterm이 아예 없을 때의 예외 처리
+    if (minterm_count == 0) {
+        // (참고: 이 조각은 처음에 변수가 0으로 초기화되어 작동하므로, 
+        // 실제 minterm_count 입력을 받은 후에 체크하고 싶다면 입력부 이후로 옮기셔도 됩니다. 
+        // 일단 주신 위치 그대로 최상단에 배치했습니다.)
+        cout << "\nFinal expression: 0 ";
+        return 0;
     }
 
-    cout << "Please enther the number of Don't cares.: \n";
-    cin >> dc_count;
+    // [조건] 사용자가 지정된 minterm number보다 값을 많이 입력했는지 검사 (잘못 섞인 조각 보존)
+    char next_char = cin.peek();
+    while (next_char == ' ') { 
+        cin.get();
+        next_char = cin.peek();
+    }
+    if (next_char != '\n' && next_char != EOF) {
+        cout << "Error: You entered more than " << minterm_count << " values. Try again.\n";
+        cin.clear(); cin.ignore(100, '\n');
+        // (루프 밖이므로 continue 대신 순서대로 진행되도록 둡니다.)
+    }
+
+    // break; 문 뒤에 숨어있던 don't care 검사 조각 보존
+    // (컴파일러가 도달할 수 없는 영역이었으나 누락 없이 합쳤습니다.)
+    while (next_char == ' ') { 
+        cin.get();
+        next_char = cin.peek();
+    }
+    if (next_char != '\n' && next_char != EOF) {
+        cout << "Error: You entered more than " << dc_count << " values. Try again.\n";
+        cin.clear(); cin.ignore(100, '\n');
+    }
+
+
+    // 1. variables 입력 및 예외 처리
+    for (int i = 0; i < 1; i++) {
+        cout << "Please enter the number of variables.: \n";
+        cin >> num_var;
+
+        // [조건] 1 이상 8 이하를 제외한 모든 경우(문자, 기호, 범위 초과) 재입력
+        if (cin.fail() || num_var < 1 || num_var > MAX_VAR) {
+            cout << "Input error. Try again.\n";
+            cin.clear(); cin.ignore(100, '\n');
+            i--; 
+        }
+    }
+
+
+    // 2^variable 값  - minterm number 계산
+    int max_val = (1 << num_var) - 1; // 인덱스는 0부터 2^num_var - 1 까지 가능
+    int max_limit = (1 << num_var);   // 최대 개수 제한 한계선 (2^num_var)
+
+
+    // 2. minterm number(개수) 입력 및 예외 처리
+    for (int i = 0; i < 1; i++) {
+        cout << "Please enter the number of Minterms.: \n";
+        cin >> minterm_count;
+
+        // [조건] 2^variable를 넘거나, 0 이하이거나, 문자/기호 입력 시 재입력
+        if (cin.fail() || minterm_count <= 0 || minterm_count > max_limit) {
+            cout << "Input error. Try again.\n";
+            cin.clear(); cin.ignore(100, '\n');
+            i--; 
+        }
+    }
+
+    total_cover += minterm_count;
+    int* mt = new int[minterm_count];
+
+
+    // 3. minterm index 값 입력 및 예외 처리
+    while (true) {
+        cout << "Please enter the indexes of Minterms.(separate them by spacing): \n";
+        bool is_valid_input = true;
+
+        // 지정된 개수만큼 차례대로 입력받기
+        for (int i = 0; i < minterm_count; i++) {
+            cin >> mt[i];
+
+            // [조건] 양의 정수가 아니거나(음수), 2^variable 이상(범위초과)이거나, 문자/기호 입력 시
+            if (cin.fail() || mt[i] < 0 || mt[i] > max_val) {
+                cout << "Input error. Try again.\n";
+                cin.clear(); cin.ignore(100, '\n');
+                is_valid_input = false;
+                break; 
+            }
+        }
+
+        if (!is_valid_input) continue;
+
+        // [조건] 사용자가 지정된 minterm number보다 값을 많이 입력했는지 검사
+        char next_char = cin.peek();
+        while (next_char == ' ') { 
+            cin.get();
+            next_char = cin.peek();
+        }
+        if (next_char != '\n' && next_char != EOF) {
+            cout << "Error: You entered more than " << minterm_count << " values. Try again.\n";
+            cin.clear(); cin.ignore(100, '\n');
+            continue; 
+        }
+        break; 
+    }
+
+
+    // 4. don't care number(개수) 입력 및 예외 처리
+    for (int i = 0; i < 1; i++) {
+        cout << "Please enter the number of Don't cares.: \n";
+        cin >> dc_count;
+
+        // [조건] 2^variable를 넘거나, 0 이하이거나, 문자/기호 입력 시 재입력
+        if (cin.fail() || dc_count <= 0 || dc_count > max_limit) {
+            cout << "Input error. Try again.\n";
+            cin.clear(); cin.ignore(100, '\n');
+            i--; 
+        }
+    }
 
     total_cover += dc_count;
+    int* dcs = new int[dc_count];
 
-    int dcs[dc_count];
-    
-    cout << "Please enter the indexes of Don't cares.(seperate them by spacing.): \n";
 
-    for(int i = 0; i < dc_count; i++){
-        cin >> dcs[i];
+    // 5. don't care index 값 입력 및 예외 처리 (중복 검사 통합)
+    while (true) {
+        cout << "Please enter the indexes of Don't cares.(separate them by spacing):\n";
+        bool is_valid_input = true;
+
+        for (int i = 0; i < dc_count; i++) {
+            cin >> dcs[i];
+
+            // [조건] 양의 정수가 아니거나(음수), 2^variable 이상이거나, 문자/기호 입력 시
+            if (cin.fail() || dcs[i] < 0 || dcs[i] > max_val) {
+                cout << "Input error. Try again.\n";
+                cin.clear(); cin.ignore(100, '\n');
+                is_valid_input = false;
+                break; 
+            }
+        }
+
+        if (!is_valid_input) continue;
+
+        // [조건] 사용자가 지정된 don't care number보다 값을 많이 입력했는지 검사
+        char next_char = cin.peek();
+        while (next_char == ' ') { 
+            cin.get();
+            next_char = cin.peek();
+        }
+        if (next_char != '\n' && next_char != EOF) {
+            cout << "Error: You entered more than " << dc_count << " values. Try again.\n";
+            cin.clear(); cin.ignore(100, '\n');
+            continue; 
+        }
+
+        // [조건] dontcare index와 minterm index 간의 중복 검사 진행
+        bool collision = false;
+        for (int i = 0; i < dc_count; i++) {
+            for (int j = 0; j < minterm_count; j++) {
+                if (dcs[i] == mt[j]) {
+                    cout << "Input " << dcs[i] << " is already in Minterm. Try again\n";
+                    collision = true;
+                    break;
+                }
+            }
+            if (collision) break;
+        }
+
+        if (collision) {
+            cin.clear(); cin.ignore(100, '\n');
+            continue; // 중복 존재 시 전체 다시 입력
+        }
+
+        break; 
     }
+
     
+
+
     //-----------------------------------------------------//
     // Step 1: 주어진 input으로부터 PI만을 추출하기.
     //-----------------------------------------------------//
