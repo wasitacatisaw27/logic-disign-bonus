@@ -1,9 +1,14 @@
 #include <iostream>
 #include <string>
+#include <vector>
+#include <limits>
+#include <sstream>
 
 using namespace std;
 
 const int MAX_VAR = 8;
+const int MAX_SOULTIONS = 100;
+const int MAX_PI = 256;
 
 class Term_node{
    public:
@@ -27,6 +32,8 @@ class Term_node{
 };
 
 
+Term_node optimal_solutions[MAX_SOULTIONS][MAX_PI];
+int optimal_size[MAX_SOULTIONS];
 
 //--------------------------------------------------------------
 // 처음 입력받은 minterm에 대해 정리하는 함수들
@@ -171,12 +178,18 @@ Term_node* merge_node(Term_node* tnode1, Term_node* tnode2){
 // merge 연산을 한 뒤 PI list에 PI를 넣는 함수
 void add_PI(Term_node*& PI, Term_node* tnode){
 
+    // tnode가 don't care만 포함한 경우 PI list에 PI를 넣을 필요가 없음
+    if(tnode->minterm_count == 0){
+        return;
+    }
+
     Term_node *newnode;
     newnode = new Term_node;
     *newnode = *tnode;
     newnode->link = NULL;
 
     insert_Term_node(PI, newnode);
+
 }
 
 // merge 연산을 해서 얻은 항을 새로운 그룹에 저장하는 함수
@@ -311,10 +324,18 @@ void print_group(Term_node* group[], int num_var){
     }
 }
 
+// 동적 할당한 linked list를 delete하는 함수
+void delete_list(Term_node*& head){
+    while(head != NULL){
+        Term_node* temp = head;
+        head = head->link;
+        delete temp;
+    }
+}
 //----------------------------------------------------------//
 
 // 특정 minterm의 번호가 주어졌을 때, 해당 minterm을 cover하는 PI의 개수를 세는 함수
-int count_cover_PI(Term_node PI_list[], int PI_count, int target_minterm){
+int count_cover_PI(const vector<Term_node>& PI_list, int PI_count, int target_minterm){
     int count = 0;
 
     for(int i = 0; i < PI_count; i++){
@@ -330,8 +351,8 @@ int count_cover_PI(Term_node PI_list[], int PI_count, int target_minterm){
 }
 
 // 주어진 PI_list와 PI_list의 index값이 주어졌을 때, EPI인지 아닌지 판별하는 함수
-bool is_EPI(Term_node PI_list[], int PI_count, int n){
-    Term_node& pi = PI_list[n];
+bool is_EPI(const vector<Term_node>& PI_list, int PI_count, int n){
+    const Term_node& pi = PI_list[n];
 
     for(int i = 0; i < pi.minterm_count; i++){
 
@@ -345,7 +366,7 @@ bool is_EPI(Term_node PI_list[], int PI_count, int n){
 }
 
 // EPI를 new_f에 넣는 함수, EPI가 아니라면 non_EPI_list에 넣는 함수
-void EPI_to_new_f(Term_node PI_list[], Term_node* non_PI_list , Term_node* new_f, int* nf_size, int* nonPI_count, int PI_count, Term_node* EPI_list, int* EPI_count){
+void EPI_to_new_f(vector<Term_node>& PI_list, vector<Term_node>& non_PI_list, vector<Term_node>& new_f, int* nf_size, int* nonPI_count, int PI_count, vector<Term_node>& EPI_list, int* EPI_count){
     
     for(int i = 0; i < PI_count; i++){
         if(is_EPI(PI_list, PI_count, i)){
@@ -369,7 +390,7 @@ class Cost{
         int count_term;
 };
 
-int literal_count(Term_node &pi, int num_var){
+int literal_count(const Term_node &pi, int num_var){
     int count = 0;
     for(int i = 0; i < num_var; i++){
         if(!(pi.mask & (1 << i))){
@@ -380,7 +401,7 @@ int literal_count(Term_node &pi, int num_var){
     return count;
 }
 
-Cost find_cost(Term_node function[], int f_size, int num_var){
+Cost find_cost(const vector<Term_node>& function, int f_size, int num_var){
     Cost cost_of_functcion;
     cost_of_functcion.literal = 0;
     cost_of_functcion.count_term = f_size;
@@ -401,7 +422,11 @@ bool select_worst_cost(Cost c0, Cost c1){
     return (c0.literal > c1.literal);
 }
 
-bool all_minterm_covered(bool covered[], int mt[], int minterm_count){
+bool equal_cost(Cost c0, Cost c1){
+    return (c0.count_term == c1.count_term && c0.literal == c1.literal);
+}
+
+bool all_minterm_covered(bool covered[], const vector<int> mt, int minterm_count){
     for(int i = 0; i < minterm_count; i++){
         if(!covered[mt[i]]){
             return false;
@@ -410,7 +435,7 @@ bool all_minterm_covered(bool covered[], int mt[], int minterm_count){
     return true;
 }
 
-int count_cover_nonPI(Term_node nonPI_list[], int nonPI_count, int target_minterm, bool selected[]){
+int count_cover_nonPI(const vector<Term_node>& nonPI_list, int nonPI_count, int target_minterm, bool selected[]){
     int count = 0;
 
     for(int i = 0; i < nonPI_count; i++){
@@ -427,7 +452,7 @@ int count_cover_nonPI(Term_node nonPI_list[], int nonPI_count, int target_minter
     return count;
 }
 
-int choose_minterm(bool covered[], int original_mt[], int minterm_count, Term_node nonPI_list[], int nonPI_count, bool selected[]){
+int choose_minterm(bool covered[], const vector<int>& original_mt, int minterm_count, const vector<Term_node>& nonPI_list, int nonPI_count, bool selected[]){
     int best_minterm = -1;
     int best_cover_count = -1;
 
@@ -453,13 +478,40 @@ int choose_minterm(bool covered[], int original_mt[], int minterm_count, Term_no
 }
 
 // 해당 PI가 특정 minterm을 cover하는지 여부를 판단하는 함수
-bool covers_minterm(Term_node &pi, int mt){
+bool covers_minterm(const Term_node &pi, int mt){
     for(int i = 0; i < pi.minterm_count; i++){
         if(pi.minterms[i] == mt){
             return true;
         }
     }
     return false;
+}
+
+// mask값과 value 값이 같은지 판단하는 함수
+bool PI_same(const Term_node& tnode1, const Term_node& tnode2){
+    return (tnode1.value == tnode2.value && tnode1.mask == tnode2.mask);
+}
+
+// solution1과 solution 2가 같은 PI를 가지지만 순서만 다른식(ex. A + B, B + A) 인지 판별하는 함수
+bool same_solution(Term_node sol1[], int size1, const vector<Term_node>& sol2, int size2){
+    if(size1 != size2){
+        return false;
+    }
+
+    for(int i = 0; i < size1; i++){
+        bool found = false;
+
+        for(int j = 0; j < size2; j++){
+            if(PI_same(sol1[i], sol2[j])){
+                found = true;
+                break;
+            }
+        }
+        if(!found){
+            return false;
+        }
+    }
+    return true;
 }
 
 // cover여부 복구하는 함수
@@ -479,7 +531,7 @@ void cover_mark(bool covered[], Term_node &pi){
 }
 // best_f로 new_f의 내용을 복사하는 함수
 
-void copy_functions(Term_node direction[], int& dir_size, Term_node source[], int s_size){
+void copy_functions(vector<Term_node>& direction, int& dir_size, const vector<Term_node>& source, int s_size){
     dir_size = s_size;
 
     for(int i = 0; i < s_size; i++){
@@ -488,36 +540,54 @@ void copy_functions(Term_node direction[], int& dir_size, Term_node source[], in
 }
 
 // 3. 남은 PI에 대해 다음을 반복 
-void find_optimal_combination(Term_node PI_list[], Term_node non_PI_list[], Term_node new_f[], int nf_size, Term_node best_f[], int &bf_size, 
-    int nonPI_count, int PI_count, bool covered[], int original_mt[], int minterm_count, int num_var, bool selected[]){
+void find_optimal_combination(vector<Term_node> PI_list, vector<Term_node> non_PI_list, vector<Term_node> new_f, int nf_size, vector<Term_node>& best_f, int &bf_size, 
+    int nonPI_count, int PI_count, bool covered[], vector<int>& original_mt, int minterm_count, int num_var, bool selected[], 
+    Term_node optimal_solutions[][MAX_PI], int optimal_sizes[], int &solution_count){
     
-
-    cout << "covered = ";
-
-    for(int i=0;i<minterm_count;i++)
-    {
-        cout << covered[original_mt[i]];
-    }
-
-    cout << "\n";
     // recursive call의 종료 조건
     if(all_minterm_covered(covered, original_mt, minterm_count)){
-        cout << "Found solution.\n";
+
         Cost best_cost = find_cost(best_f, bf_size, num_var);
         Cost new_cost = find_cost(new_f, nf_size, num_var);
 
-        cout << "best terms: " << best_cost.count_term
-         << ", best literals: " << best_cost.literal
-         << "\n";
-
-        cout << "new terms: " << new_cost.count_term
-         << ", new literals: " << new_cost.literal
-         << "\n";
-
+        // 더 좋은 해를 발견한 경우
         if(select_worst_cost(best_cost, new_cost)){
-            cout << "Update best\n";
+
             copy_functions(best_f, bf_size, new_f, nf_size);
+
+            // 기존에 저장된 solution count를 0으로 초기화
+            solution_count = 0;
+
+            // size를 저장하는 array의 첫번째 원소를 해당 해의 size로 초기화
+            optimal_sizes[0] = nf_size;
+
+            // 해의 각 PI를 2차원 array에 넣는 과정
+            for(int j = 0; j < nf_size; j++){
+                optimal_solutions[0][j] = new_f[j];
+            }
+
+            solution_count = 1;
         }
+        else if(equal_cost(best_cost, new_cost)){
+            bool is_duplicate = false;
+
+            for(int k = 0; k < solution_count; k++){
+                if(same_solution(optimal_solutions[k], optimal_sizes[k], new_f, nf_size)){
+                    is_duplicate = true;
+                    break;
+                }
+            }
+            if(!is_duplicate){
+                optimal_sizes[solution_count] = nf_size;
+
+                for(int k = 0; k < nf_size; k++){
+                    optimal_solutions[solution_count][k] = new_f[k];
+                }
+                solution_count++;
+            }
+            
+        }
+
         return;
     }
     
@@ -532,10 +602,6 @@ void find_optimal_combination(Term_node PI_list[], Term_node non_PI_list[], Term
     // minterm 선택
     int chosen_minterm = choose_minterm(covered, original_mt, minterm_count, non_PI_list, nonPI_count, selected);
     
-    cout << "chosen = "
-     << chosen_minterm
-     << "\n";
-
     if(chosen_minterm == -1){
         return;
     }
@@ -563,28 +629,8 @@ void find_optimal_combination(Term_node PI_list[], Term_node non_PI_list[], Term
         new_f[nf_size] = non_PI_list[i];
         cover_mark(covered, non_PI_list[i]);
 
-        cout << "after cover : ";
-        for(int k=0;k<minterm_count;k++){
-            cout << covered[original_mt[k]];
-        }
-        cout << "\n";
-
-
-        cout << "ENTER recursion\n";
-
-        cout << "covered : ";
-
-        for(int i=0;i<minterm_count;i++)
-        {
-            cout << covered[original_mt[i]];
-        }
-        cout << "\n";
-
         // recursive call
-        find_optimal_combination(PI_list, non_PI_list, new_f, nf_size + 1, best_f, bf_size, nonPI_count, PI_count, covered, original_mt, minterm_count, num_var, selected);
-
-        cout << "nf_size = " << nf_size << "\n";
-        cout << "chosen = " << chosen_minterm << "\n";
+        find_optimal_combination(PI_list, non_PI_list, new_f, nf_size + 1, best_f, bf_size, nonPI_count, PI_count, covered, original_mt, minterm_count, num_var, selected, optimal_solutions, optimal_sizes, solution_count);
 
         // 복구
         cover_restore(covered, backup);
@@ -616,212 +662,240 @@ string Term_to_string2(Term_node tnode, int num_var){
     return term;
 }
 
+// Term_node의 정보를 토대로 사림이 읽기 편한 형태로 PI를 변환하는 함수
+string Term_to_expression(Term_node tnode, int num_var){
+    string expression;
+
+    for(int i = num_var - 1; i >= 0; i--){
+        // 조건문 내부의 수식은 - 표시가 있는지 없는지 판단하고, -가 있으면 아래 내용을 건너뛰고, -가 없으면 아래 내용 수행
+        if(tnode.mask & (1 << i)){
+            continue;
+        }
+        
+        string variable = string("X") + to_string(num_var - i);
+
+        if((tnode.value & (1 << i)) == 0){
+            expression += variable;
+            expression += "'";
+        }
+        else{
+            expression += variable;
+        }
+    }
+
+    if(expression.empty()){
+        return "1";
+    }
+
+    return expression;
+}
+
 // 최종 최적화된 식을 출력하는 함수
-void print_optimal_expression(Term_node best_f[], int bf_size, int num_var){
-    
-    cout << "\n" << "Final expression: \n";
+
+void print_all_optimal_expressions(Term_node optimal_solutions[][MAX_PI], int optimal_size[], int solution_count, int num_var){
+    cout << "\n------ALL OPTIMAL SOLUTIONS-------\n";
 
     string term_print;
-    for(int i = 0; i < bf_size; i++){
-        term_print = Term_to_string2(best_f[i], num_var);
+    for(int i = 0; i < solution_count; i++){
+        cout << "[ Solution " << i + 1 << " ] F = ";
+        
+        for(int j = 0; j < optimal_size[i]; j++){
+            term_print = Term_to_expression(optimal_solutions[i][j], num_var);
+            cout << term_print;
 
-        cout << term_print;
+            if(j != optimal_size[i] - 1){
+                cout << " + ";
+            }
 
-        if(i != bf_size - 1){
-            cout << " + ";
         }
 
+        cout << "\n" << " (";
+
+        for(int j = 0; j < optimal_size[i]; j++){
+            term_print = Term_to_string2(optimal_solutions[i][j], num_var);
+            cout << term_print;
+
+            if(j != optimal_size[i] - 1){
+                cout << " + ";
+            }
+
+        }
+        cout << ")" << "\n";
     }
 
 }
 
+
+
 int main(){
     //---------------------------------------------------//
-    // Step 0: 사용자로부터 초기 input 값을 입력받기 (예외 처리 통합)
+    // Step 0: 사용자로부터 초기 input 값을 입력받기
     //---------------------------------------------------//
 
     int minterm_count = 0;
     int dc_count = 0;
     int num_var = 0;
-    int total_cover = 0;
 
     Term_node *PI = NULL;
 
-    // 조우너분 코드: Minterm이 아예 없을 때의 예외 처리
-    if (minterm_count == 0) {
-        // (참고: 이 조각은 처음에 변수가 0으로 초기화되어 작동하므로, 
-        // 실제 minterm_count 입력을 받은 후에 체크하고 싶다면 입력부 이후로 옮기셔도 됩니다. 
-        // 일단 주신 위치 그대로 최상단에 배치했습니다.)
-        cout << "\nFinal expression: 0 ";
-        return 0;
-    }
-
-    // [조건] 사용자가 지정된 minterm number보다 값을 많이 입력했는지 검사 (잘못 섞인 조각 보존)
-    char next_char = cin.peek();
-    while (next_char == ' ') { 
-        cin.get();
-        next_char = cin.peek();
-    }
-    if (next_char != '\n' && next_char != EOF) {
-        cout << "Error: You entered more than " << minterm_count << " values. Try again.\n";
-        cin.clear(); cin.ignore(100, '\n');
-        // (루프 밖이므로 continue 대신 순서대로 진행되도록 둡니다.)
-    }
-
-    // break; 문 뒤에 숨어있던 don't care 검사 조각 보존
-    // (컴파일러가 도달할 수 없는 영역이었으나 누락 없이 합쳤습니다.)
-    while (next_char == ' ') { 
-        cin.get();
-        next_char = cin.peek();
-    }
-    if (next_char != '\n' && next_char != EOF) {
-        cout << "Error: You entered more than " << dc_count << " values. Try again.\n";
-        cin.clear(); cin.ignore(100, '\n');
-    }
-
-
+    // 예외처리
     // 1. variables 입력 및 예외 처리
-    for (int i = 0; i < 1; i++) {
+    while(true){
         cout << "Please enter the number of variables.: \n";
-        cin >> num_var;
 
-        // [조건] 1 이상 8 이하를 제외한 모든 경우(문자, 기호, 범위 초과) 재입력
-        if (cin.fail() || num_var < 1 || num_var > MAX_VAR) {
+        if(!(cin >> num_var)){
             cout << "Input error. Try again.\n";
-            cin.clear(); cin.ignore(100, '\n');
-            i--; 
+        
+
+            cin.clear();
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            continue;
         }
-    }
-
-
-    // 2^variable 값  - minterm number 계산
-    int max_val = (1 << num_var) - 1; // 인덱스는 0부터 2^num_var - 1 까지 가능
-    int max_limit = (1 << num_var);   // 최대 개수 제한 한계선 (2^num_var)
-
-
-    // 2. minterm number(개수) 입력 및 예외 처리
-    for (int i = 0; i < 1; i++) {
-        cout << "Please enter the number of Minterms.: \n";
-        cin >> minterm_count;
-
-        // [조건] 2^variable를 넘거나, 0 이하이거나, 문자/기호 입력 시 재입력
-        if (cin.fail() || minterm_count <= 0 || minterm_count > max_limit) {
-            cout << "Input error. Try again.\n";
-            cin.clear(); cin.ignore(100, '\n');
-            i--; 
-        }
-    }
-
-    total_cover += minterm_count;
-    int* mt = new int[minterm_count];
-
-
-    // 3. minterm index 값 입력 및 예외 처리
-    while (true) {
-        cout << "Please enter the indexes of Minterms.(separate them by spacing): \n";
-        bool is_valid_input = true;
-
-        // 지정된 개수만큼 차례대로 입력받기
-        for (int i = 0; i < minterm_count; i++) {
-            cin >> mt[i];
-
-            // [조건] 양의 정수가 아니거나(음수), 2^variable 이상(범위초과)이거나, 문자/기호 입력 시
-            if (cin.fail() || mt[i] < 0 || mt[i] > max_val) {
-                cout << "Input error. Try again.\n";
-                cin.clear(); cin.ignore(100, '\n');
-                is_valid_input = false;
-                break; 
-            }
-        }
-
-        if (!is_valid_input) continue;
-
-        // [조건] 사용자가 지정된 minterm number보다 값을 많이 입력했는지 검사
-        char next_char = cin.peek();
-        while (next_char == ' ') { 
-            cin.get();
-            next_char = cin.peek();
-        }
-        if (next_char != '\n' && next_char != EOF) {
-            cout << "Error: You entered more than " << minterm_count << " values. Try again.\n";
-            cin.clear(); cin.ignore(100, '\n');
-            continue; 
-        }
-        break; 
-    }
-
-
-    // 4. don't care number(개수) 입력 및 예외 처리
-    for (int i = 0; i < 1; i++) {
-        cout << "Please enter the number of Don't cares.: \n";
-        cin >> dc_count;
-
-        // [조건] 2^variable를 넘거나, 0 이하이거나, 문자/기호 입력 시 재입력
-        if (cin.fail() || dc_count <= 0 || dc_count > max_limit) {
-            cout << "Input error. Try again.\n";
-            cin.clear(); cin.ignore(100, '\n');
-            i--; 
-        }
-    }
-
-    total_cover += dc_count;
-    int* dcs = new int[dc_count];
-
-
-    // 5. don't care index 값 입력 및 예외 처리 (중복 검사 통합)
-    while (true) {
-        cout << "Please enter the indexes of Don't cares.(separate them by spacing):\n";
-        bool is_valid_input = true;
-
-        for (int i = 0; i < dc_count; i++) {
-            cin >> dcs[i];
-
-            // [조건] 양의 정수가 아니거나(음수), 2^variable 이상이거나, 문자/기호 입력 시
-            if (cin.fail() || dcs[i] < 0 || dcs[i] > max_val) {
-                cout << "Input error. Try again.\n";
-                cin.clear(); cin.ignore(100, '\n');
-                is_valid_input = false;
-                break; 
-            }
-        }
-
-        if (!is_valid_input) continue;
-
-        // [조건] 사용자가 지정된 don't care number보다 값을 많이 입력했는지 검사
-        char next_char = cin.peek();
-        while (next_char == ' ') { 
-            cin.get();
-            next_char = cin.peek();
-        }
-        if (next_char != '\n' && next_char != EOF) {
-            cout << "Error: You entered more than " << dc_count << " values. Try again.\n";
-            cin.clear(); cin.ignore(100, '\n');
-            continue; 
-        }
-
-        // [조건] dontcare index와 minterm index 간의 중복 검사 진행
-        bool collision = false;
-        for (int i = 0; i < dc_count; i++) {
-            for (int j = 0; j < minterm_count; j++) {
-                if (dcs[i] == mt[j]) {
-                    cout << "Input " << dcs[i] << " is already in Minterm. Try again\n";
-                    collision = true;
-                    break;
-                }
-            }
-            if (collision) break;
-        }
-
-        if (collision) {
-            cin.clear(); cin.ignore(100, '\n');
-            continue; // 중복 존재 시 전체 다시 입력
-        }
-
-        break; 
-    }
-
     
 
+        if(num_var < 1 || num_var > MAX_VAR){
+            cout <<  "Variable count must be between 1 and " << MAX_VAR << ".\n";
+            continue;
+        }
+        break;
+    }
+
+    int max_limit = (1 << num_var);
+
+    vector<int> mt;
+
+    cin.ignore(numeric_limits<streamsize>::max(), '\n');
+
+    while(true){
+
+        cout << "Please enter the indexes of Minterms "
+            << "(space separated, empty line if none):\n";
+
+        string line;
+        getline(cin, line);
+
+        mt.clear();
+
+        stringstream ss(line);
+
+        int value;
+        bool valid = true;
+
+        while(ss >> value){
+
+            if(value < 0 || value >= max_limit){
+                valid = false;
+                break;
+            }
+
+            mt.push_back(value);
+        }
+
+        if(!valid){
+            cout << "Input error. Try again.\n";
+            continue;
+        }
+
+        bool duplicate = false;
+
+        for(int i=0;i<mt.size();i++){
+            for(int j=i+1;j<mt.size();j++){
+
+                if(mt[i] == mt[j]){
+                    duplicate = true;
+                }
+            }
+        }
+
+        if(duplicate){
+            cout << "Duplicate minterms detected.\n";
+            continue;
+        }
+
+        break;
+    }
+
+    minterm_count = mt.size();
+
+    // don't care의 개수를 입력받음
+    vector<int> dcs;
+
+    while(true){
+
+        cout << "Please enter the indexes of Don't Cares "
+            << "(space separated, empty line if none):\n";
+
+        string line;
+        getline(cin, line);
+
+        dcs.clear();
+
+        stringstream ss(line);
+
+        int value;
+        bool valid = true;
+
+        while(ss >> value){
+
+            if(value < 0 || value >= max_limit){
+                valid = false;
+                break;
+            }
+
+            dcs.push_back(value);
+        }
+
+        if(!valid){
+            cout << "Input error. Try again.\n";
+            continue;
+        }
+
+        bool duplicate = false;
+
+        for(int i=0;i<dcs.size();i++){
+            for(int j=i+1;j<dcs.size();j++){
+
+                if(dcs[i] == dcs[j]){
+                    duplicate = true;
+                }
+            }
+        }
+
+        if(duplicate){
+            cout << "Duplicate don't cares detected.\n";
+            continue;
+        }
+
+        bool collision = false;
+
+        for(int i=0;i<dcs.size();i++){
+
+            for(int j=0;j<mt.size();j++){
+
+                if(dcs[i] == mt[j]){
+
+                    collision = true;
+
+                    cout << dcs[i]
+                        << " exists in both minterms and don't cares.\n";
+                }
+            }
+        }
+
+        if(collision){
+            continue;
+        }
+
+        if(mt.size() + dcs.size() > max_limit){
+
+            cout << "Too many terms.\n";
+            continue;
+        }
+
+        break;
+    }
+
+    dc_count = dcs.size();
 
     //-----------------------------------------------------//
     // Step 1: 주어진 input으로부터 PI만을 추출하기.
@@ -859,16 +933,22 @@ int main(){
         int index = count_ones(dc);
 
         insert_Term_node(oldgroup[index], tnode);
+
     }
 
     // 첫 번째 그룹 출력
     cout << "---------First Group---------\n";
     print_group(oldgroup, num_var);
 
+
+    // 그룹 임시 저장용 포인터
+    Term_node *temp[num_var + 1];
+
     // 병합하여 새로운 그룹을 생성하고 이 과정을 반복
     while(true){
 
         for(int i = 0; i < num_var + 1; i++){
+            temp[i] = oldgroup[i];
             newgroup[i] = NULL;
         }
         create_next_group(oldgroup, newgroup, PI, num_var);
@@ -880,8 +960,14 @@ int main(){
         print_group(newgroup, num_var);
 
         // 다음 연산을 위해서 newgroup의 내용을 oldgroup으로 옮기기
-        for(int i = 0; i < num_var + 1; i++)
+        for(int i = 0; i < num_var + 1; i++){
             oldgroup[i] = newgroup[i];
+        }
+
+        // 메모리 관리를 위해 temp에 저장해둔 값을 삭제
+        for(int i = 0; i < num_var + 1; i++){
+            delete_list(temp[i]);
+        }
     }
     // 추출한 PI 결과 출력
     cout << "Prime Implicants: \n";
@@ -897,6 +983,8 @@ int main(){
 
         pis = pis->link;
     }
+
+
     //----------------------------------------------------//
     // Step 2: EPI 찾기 및 PI 선별
     //----------------------------------------------------//
@@ -905,11 +993,13 @@ int main(){
     // #2단계: PI 선택 알고리즘
 
     // 0. 모든 PI를 best_f라는 array에 추가 // int bf_size를 선언하여 연산에 활용(stack의 top처럼)
-    Term_node best_f[PI_count];
-    Term_node new_f[PI_count];
-    Term_node PI_list[PI_count];
-    Term_node EPI_list[PI_count];
-    Term_node non_PI_list[PI_count];
+    int solution_count = 0;
+
+    vector<Term_node> best_f(PI_count);
+    vector<Term_node> new_f(PI_count);
+    vector<Term_node> PI_list(PI_count);
+    vector<Term_node> EPI_list(PI_count);
+    vector<Term_node> non_PI_list(PI_count);
 
     int bf_size = 0;
     int nf_size = 0;
@@ -939,30 +1029,21 @@ int main(){
     // 중복 방지 확인용 array
     bool selected[PI_count] = {false};
 
-    // 3. 남은 PI에 대해 다음을 반복 
+    // 3. 남은 PI에 대해 다음을 반복
 
-    // i) cover되지 않은 minterm 중에서 cover 가능한 PI 수가 가장 적은 것을 하나 선택
-    // ii) 해당 minterm을 cover하는 모든 PI를 선택하여 탐색 
-    // iii) 선택한 각 PI에 대해 순서대로 다음을 시행
-    // - new_f에 PI추가
-    // - cost 검사
-    // - new_f의 cost가 best_f보다 크면 new_f의 PI 제거 한 후 계속 시행
-    // 이때 복구는 new_f[nf_size]를 삭제하고, nf_size--하기.
-    // - cover 상태 갱신
-    // - recusive call
-    // - cover 상태 복구
-    // - new_f 상태 복구
-    //  :
-    //  중복 search가 이루어진다면 시행 종료(p1->p2, p2->p1 이 두 가지는 같음) 
-    // ii)에서 선택한 다른 PI에 대해 iii)을 반복, 모든 minterm이 cover되면 현재 분기 종료
-
-    // iv) 최종적으로 완성된 new_f의 모든 minterm을 cover하는 식의 cost가 best_f가 가리키는 식의 cost보다 작다면 
-    // best_f에 new_f의 내용을 복사
-    find_optimal_combination(PI_list, non_PI_list, new_f, nf_size, best_f, bf_size, nonPI_count, PI_count, covered, mt, minterm_count, num_var, selected);
+    //...recursive function 호출...
+    find_optimal_combination(PI_list, non_PI_list, new_f, nf_size, best_f, bf_size, nonPI_count, PI_count, covered, mt, minterm_count, num_var, selected, optimal_solutions, optimal_size, solution_count);
+    
     // 4. 최종 best_f를 부울 식으로 형태 변화하여 출력
-    print_optimal_expression(best_f, bf_size, num_var);
+    print_all_optimal_expressions(optimal_solutions, optimal_size, solution_count, num_var);
     // 참고: cost는 PI 개수가 최소인 조건과, literal 수가 최소인 조건을 만족하도록 설계
+
+
+    // oldgroup 삭제
+    for(int i = 0; i < num_var + 1; i++){
+        delete_list(oldgroup[i]);
+    }
+    delete_list(PI);
 
     return 0;
 }
-
