@@ -897,6 +897,12 @@ int main(){
 
     dc_count = dcs.size();
 
+    // 특수한 경우: minterm이 들어오지 않은 경우 아래의 과정을 할 필요가 없음
+    if(minterm_count == 0){
+        cout << "\n[Special solution] F = 0, because there are no minterms.\n";
+        return 0;
+    }
+
     //-----------------------------------------------------//
     // Step 1: 주어진 input으로부터 PI만을 추출하기.
     //-----------------------------------------------------//
